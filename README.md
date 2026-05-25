@@ -1,6 +1,9 @@
 # HTL-UAV-IDS: Heterogeneous Transfer Learning for UAV Intrusion Detection
 
 这是一个面向资源受限无人机 (UAV) 边缘计算环境的轻量级入侵检测系统。本项目创新性地提出了一种基于异构迁移学习 (HTL) 的 1D-CNN 架构，能够在无需特征维度对齐的前提下，将通用物联网流量中的时序先验知识迁移至无人机特定网络环境中。
+## 克隆仓库（含数据集）
+git lfs install
+git clone https://github.com/yzly-zz/HTL-UAV-IDS2.git
 
 # ============================================================
 # HTL-UAV-IDS-V2 实验流水线（共 10 步）
