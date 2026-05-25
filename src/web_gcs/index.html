@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTL-UAV-IDS 边缘智能态势感知系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body { background-color: #050b14; color: #e2e8f0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .glass-panel { background: rgba(15, 23, 42, 0.8); border: 1px solid #1e293b; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5); }
+        .glow-text { text-shadow: 0 0 12px rgba(56, 189, 248, 0.6); }
+        /* 自定义滚动条隐形 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    </style>
+</head>
+<body class="h-screen flex flex-col p-4 overflow-hidden">
+
+    <header class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
+        <div>
+            <h1 class="text-2xl font-bold text-sky-400 glow-text tracking-wide">空地协同边缘 IDS 态势感知与可信审计中心</h1>
+            <p class="text-xs text-slate-500 mt-1">Heterogeneous Transfer Learning based UAV Intrusion Detection System</p>
+        </div>
+        <div class="flex items-center space-x-4 text-sm font-mono">
+            <div class="px-3 py-1 bg-slate-800 rounded border border-slate-700">
+                链路状态: <span id="ws-status" class="text-yellow-400">正在连接...</span>
+            </div>
+            <div class="px-3 py-1 bg-slate-800 rounded border border-slate-700">
+                平均边缘推理延迟: <span id="avg-latency" class="text-emerald-400 font-bold">0.00</span> ms
+            </div>
+        </div>
+    </header>
+
+    <div class="flex-1 grid grid-cols-3 gap-4 min-h-0">
+
+        <div class="col-span-2 flex flex-col gap-4">
+            <div class="glass-panel flex-1 p-3 flex flex-col">
+                <h2 class="text-sm font-semibold text-slate-400 mb-1">■ 边缘节点计算延迟监控 (实时)</h2>
+                <div id="latencyChart" class="flex-1 w-full"></div>
+            </div>
+            <div class="glass-panel flex-1 p-3 flex flex-col">
+                <h2 class="text-sm font-semibold text-slate-400 mb-1">■ 异常流量威胁概率流 (实时)</h2>
+                <div id="threatChart" class="flex-1 w-full"></div>
+            </div>
+        </div>
+
+        <div class="col-span-1 glass-panel p-3 flex flex-col">
+            <h2 class="text-sm font-semibold text-rose-400 mb-3 border-b border-rose-900/50 pb-2">🚨 SHAP-Lite 实时特征归因审计日志</h2>
+            <div id="auditLog" class="flex-1 overflow-y-auto space-y-3 pr-2 text-xs font-mono">
+                <div class="text-slate-600 text-center mt-10">等待接收边缘节点高危告警数据...</div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // ECharts 初始化
+        const chartDom1 = document.getElementById('latencyChart');
+        const chartDom2 = document.getElementById('threatChart');
+        const latencyChart = echarts.init(chartDom1, 'dark', { background: 'transparent' });
+        const threatChart = echarts.init(chartDom2, 'dark', { background: 'transparent' });
+
+        const MAX_POINTS = 60;
+        let timeData = [];
+        let latencyData = [];
+        let threatData = [];
+
+        // 统一图表基础配置
+        const baseOption = {
+            tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+            grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+            xAxis: { type: 'category', boundaryGap: false, data: timeData, splitLine: { show: false }, axisLabel: { color: '#64748b' } },
+            yAxis: { type: 'value', splitLine: { lineStyle: { color: '#1e293b', type: 'dashed' } }, axisLabel: { color: '#64748b' } }
+        };
+
+        latencyChart.setOption({
+            ...baseOption,
+            series: [{ name: '推理延迟(ms)', type: 'line', smooth: true, symbol: 'none',
+                       lineStyle: { color: '#10b981', width: 2 }, data: latencyData }]
+        });
+
+        threatChart.setOption({
+            ...baseOption,
+            yAxis: { type: 'value', max: 100, splitLine: { lineStyle: { color: '#1e293b', type: 'dashed' } }, axisLabel: { color: '#64748b' } },
+            series: [{ name: '威胁指数', type: 'line', step: 'end', symbol: 'none',
+                       areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{offset: 0, color: 'rgba(244, 63, 94, 0.4)'}, {offset: 1, color: 'rgba(244, 63, 94, 0.05)'}]) },
+                       lineStyle: { color: '#f43f5e', width: 2 }, data: threatData }]
+        });
+
+        // 统计平均延迟变量
+        let latencySum = 0;
+        let packetCount = 0;
+
+        // WebSocket 连接
+        let ws;
+        function connectWS() {
+            ws = new WebSocket("ws://127.0.0.1:8000/ws/traffic");
+
+            ws.onopen = () => {
+                document.getElementById('ws-status').innerText = "已连接 (在线)";
+                document.getElementById('ws-status').className = "text-green-400";
+            };
+
+            ws.onclose = () => {
+                document.getElementById('ws-status').innerText = "已断开 (重连中...)";
+                document.getElementById('ws-status').className = "text-red-500";
+                setTimeout(connectWS, 3000); // 断线重连
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                const now = new Date(data.timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+
+                // 更新图表数据流
+                if (timeData.length >= MAX_POINTS) { timeData.shift(); latencyData.shift(); threatData.shift(); }
+                timeData.push(now);
+                latencyData.push(data.latency_ms);
+                threatData.push(data.is_attack ? 100 : 0);
+
+                latencyChart.setOption({ xAxis: { data: timeData }, series: [{ data: latencyData }] });
+                threatChart.setOption({ xAxis: { data: timeData }, series: [{ data: threatData }] });
+
+                // 更新平均延迟
+                packetCount++;
+                latencySum += data.latency_ms;
+                document.getElementById('avg-latency').innerText = (latencySum / packetCount).toFixed(2);
+
+                // 更新审计日志 (仅在发生攻击时)
+                if (data.is_attack) {
+                    const logBox = document.getElementById('auditLog');
+                    // 清除初始提示语
+                    if (logBox.children[0] && logBox.children[0].innerText.includes("等待")) {
+                        logBox.innerHTML = '';
+                    }
+
+                    const logItem = document.createElement('div');
+                    logItem.className = "p-3 bg-slate-900 border-l-4 border-rose-500 rounded text-slate-300 whitespace-pre-wrap leading-relaxed shadow-md";
+                    logItem.innerHTML = `<span class="text-rose-400 font-bold">[${now}] 拦截动作执行完毕</span>\n${data.explanation}`;
+
+                    logBox.prepend(logItem); // 插入到最上方
+
+                    // 限制日志条数防内存溢出
+                    if (logBox.children.length > 20) { logBox.removeChild(logBox.lastChild); }
+                }
+            };
+        }
+
+        connectWS();
+        window.addEventListener('resize', () => { latencyChart.resize(); threatChart.resize(); });
+    </script>
+</body>
+</html>
