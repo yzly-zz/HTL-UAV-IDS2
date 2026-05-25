@@ -1,2 +1,0 @@
-avg_latency_ms,throughput_samples_per_sec,memory_usage_mb,total_params,trainable_params
-1.2888319999999993,88023.56831040881,0.40625,10794,10794
